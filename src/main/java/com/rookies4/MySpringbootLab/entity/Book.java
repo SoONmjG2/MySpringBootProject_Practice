@@ -1,9 +1,7 @@
 package com.rookies4.MySpringbootLab.entity;
 
 import jakarta.persistence.*;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import lombok.Setter;
+import lombok.*;
 
 import java.time.LocalDate;
 
@@ -18,6 +16,8 @@ import java.time.LocalDate;
 @Getter
 @Setter
 @NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class Book {
 
     @Id
@@ -38,6 +38,10 @@ public class Book {
 
     @Column(nullable = false)
     private Integer price;
+
+    // 📌 DTO에서 book.getBookDetail() 호출하므로 필드명을 bookDetail 로 변경
+    @OneToOne(mappedBy = "book", cascade = CascadeType.ALL, fetch = FetchType.LAZY, orphanRemoval = true)
+    private BookDetail bookDetail;
 
     public Book(String title, String author, String isbn, LocalDate publishDate, Integer price) {
         this.title = title;
