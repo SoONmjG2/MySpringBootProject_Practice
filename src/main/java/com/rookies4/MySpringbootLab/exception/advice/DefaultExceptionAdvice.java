@@ -1,101 +1,109 @@
 package com.rookies4.MySpringbootLab.exception.advice;
 
 import com.rookies4.MySpringbootLab.exception.BusinessException;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.ResponseEntity;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
 
-import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
 
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @Slf4j
 public class DefaultExceptionAdvice {
 
-//    @ExceptionHandler(BusinessException.class)
-//    public ResponseEntity<ErrorObject> handleResourceNotFoundException(BusinessException ex) {
-//        ErrorObject errorObject = new ErrorObject();
-//        errorObject.setStatusCode(ex.getHttpStatus().value()); //404
-//        errorObject.setMessage(ex.getMessage());
-//
-//        log.error(ex.getMessage(), ex);
-//
-//        return new ResponseEntity<ErrorObject>(errorObject, HttpStatusCode.valueOf(ex.getHttpStatus().value()));
-//    }
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter KST_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss E a", Locale.KOREAN);
 
-    /*
-        Spring6 버전에 추가된 ProblemDetail 객체에 에러정보를 담아서 리턴하는 방법
-     */
-    @ExceptionHandler(BusinessException.class)
-    protected ProblemDetail handleException(BusinessException e) {
-        ProblemDetail problemDetail = ProblemDetail.forStatus(e.getHttpStatus());
-        problemDetail.setTitle("Not Found");
-        problemDetail.setDetail(e.getMessage());
-        problemDetail.setProperty("errorCategory", "Generic");
-        problemDetail.setProperty("timestamp", Instant.now());
-        return problemDetail;
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ErrorObject> handleRSE(ResponseStatusException ex) {
+        int status = ex.getStatusCode().value();
+        ErrorObject body = new ErrorObject();
+        body.setStatusCode(status);
+        body.setMessage(ex.getReason());
+        body.setTimestamp(LocalDateTime.now(KST).format(KST_FMT));
+        return ResponseEntity.status(status).body(body);
     }
 
-    //숫자타입의 값에 문자열타입의 값을 입력으로 받았을때 발생하는 오류
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ErrorObject> handleBusiness(BusinessException ex) {
+        ErrorObject body = new ErrorObject();
+        body.setStatusCode(ex.getHttpStatus().value());
+        body.setMessage(ex.getMessage());
+        body.setTimestamp(LocalDateTime.now(KST).format(KST_FMT));
+        log.error(ex.getMessage(), ex);
+        return ResponseEntity.status(ex.getHttpStatus()).body(body);
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    protected ResponseEntity<Object> handleException(HttpMessageNotReadableException e) {
-        Map<String, Object> result = new HashMap<String, Object>();
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException e) {
+        Map<String, Object> result = new HashMap<>();
         result.put("message", e.getMessage());
         result.put("httpStatus", HttpStatus.BAD_REQUEST.value());
-
         return new ResponseEntity<>(result, HttpStatus.BAD_REQUEST);
     }
-
-//    @ExceptionHandler(RuntimeException.class)
-//    protected ResponseEntity<ErrorObject> handleException(RuntimeException e) {
-//        ErrorObject errorObject = new ErrorObject();
-//        errorObject.setStatusCode(HttpStatus.INTERNAL_SERVER_ERROR.value());
-//        errorObject.setMessage(e.getMessage());
-//
-//        log.error(e.getMessage(), e);
-//
-//        return new ResponseEntity<ErrorObject>(errorObject, HttpStatusCode.valueOf(500));
-//    }
 
     @ExceptionHandler(RuntimeException.class)
     public Object handleRuntimeException(RuntimeException e, WebRequest request) {
         log.error(e.getMessage(), e);
-
-        // REST API 요청인지 확인 (Accept 헤더에 application/json이 포함되었거나 /api/로 시작하는 경로인 경우)
+        if (e instanceof ResponseStatusException rse) { // ← 추가
+            return handleRSE(rse);
+        }
         if (isApiRequest(request)) {
-            ErrorObject errorObject = new ErrorObject();
-            errorObject.setStatusCode(HttpStatus.INTERNAL_SERVER_ERROR.value());
-            errorObject.setMessage(e.getMessage());
-            return new ResponseEntity<>(errorObject, HttpStatus.INTERNAL_SERVER_ERROR);
+            ErrorObject body = new ErrorObject();
+            body.setStatusCode(HttpStatus.INTERNAL_SERVER_ERROR.value());
+            body.setMessage("Internal Server Error");
+            body.setTimestamp(LocalDateTime.now(KST).format(KST_FMT));
+            return new ResponseEntity<>(body, HttpStatus.INTERNAL_SERVER_ERROR);
         } else {
-            // Thymeleaf 요청인 경우 ModelAndView로 500.html 반환
-            ModelAndView modelAndView = new ModelAndView();
-            modelAndView.setViewName("error/500");
-            modelAndView.addObject("error", e);
-            return modelAndView;
+            ModelAndView mv = new ModelAndView();
+            mv.setViewName("error/500");
+            mv.addObject("error", e);
+            return mv;
         }
     }
 
     private boolean isApiRequest(WebRequest request) {
-        // 요청 경로가 /api/로 시작하는지 확인
         String path = request.getDescription(false);
-        System.out.println("===> " + path);
-        if (path != null && path.startsWith("uri=/api/")) {
-            return true;
-        }
-        // Accept 헤더 확인
-        String acceptHeader = request.getHeader("Accept");
-        if (acceptHeader != null && acceptHeader.contains("application/json")) {
-            return true;
-        }
-        return false;
+        if (path != null && path.startsWith("uri=/api/")) return true;
+        String accept = request.getHeader("Accept");
+        return accept != null && accept.contains("application/json");
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ValidationErrorResponse> handleValidation(MethodArgumentNotValidException ex) {
+        Map<String, String> errors = new HashMap<>();
+        ex.getBindingResult().getAllErrors().forEach(error -> {
+            String fieldName = ((FieldError) error).getField();
+            String errorMessage = error.getDefaultMessage();
+            errors.put(fieldName, errorMessage);
+        });
+        ValidationErrorResponse resp =
+                new ValidationErrorResponse(400, "Validation Failed", LocalDateTime.now(KST), errors);
+        return ResponseEntity.badRequest().body(resp);
+    }
+
+    @Getter @Setter @AllArgsConstructor
+    public static class ValidationErrorResponse {
+        private int status;
+        private String message;
+        private LocalDateTime timestamp;
+        private Map<String, String> errors;
     }
 }

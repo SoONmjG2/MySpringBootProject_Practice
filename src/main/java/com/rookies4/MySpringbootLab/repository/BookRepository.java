@@ -19,13 +19,25 @@ public interface BookRepository extends JpaRepository<Book, Long> {
 
     List<Book> findByTitleContainingIgnoreCase(String title);
 
-    // ✅ ID로 Book + BookDetail 같이 로딩
     @EntityGraph(attributePaths = "bookDetail")
     @Query("SELECT b FROM Book b WHERE b.id = :id")
     Optional<Book> findByIdWithBookDetail(@Param("id") Long id);
 
-    // ✅ ISBN으로 Book + BookDetail 같이 로딩
     @EntityGraph(attributePaths = "bookDetail")
     @Query("SELECT b FROM Book b WHERE b.isbn = :isbn")
     Optional<Book> findByIsbnWithBookDetail(@Param("isbn") String isbn);
+
+    List<Book> findByPublisherId(Long publisherId);
+
+    Long countByPublisherId(@Param("publisherId") Long publisherId);
+
+    @Query("""
+           SELECT b FROM Book b
+           LEFT JOIN FETCH b.bookDetail
+           LEFT JOIN FETCH b.publisher
+           WHERE b.id = :id
+           """)
+    Optional<Book> findByIdWithAllDetails(@Param("id") Long id);
+
+    List<Book> findByAuthor(String 홍길동);
 }
